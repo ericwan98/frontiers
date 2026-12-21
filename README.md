@@ -15,10 +15,15 @@ Faubourg Saint-Martin. Counters show the names found out of about 5,400, the sha
 they cover (overall and per arrondissement) and their length out of about 1,570 km. Tap a found
 street to see where its name comes from. Confetti mark milestones (1%, 5%, 10%… of the area, 100,
 500, 1,000… names). "Replay your finds" lights them up again in the order they were found, with a chart of how
-far each find is from the one before (`src/streets-chart.ts`): finds from a neighbourhood you know
-sit low, names typed at random sit near the "at random" line, the median distance between two of
-your finds picked at random. The line is the median of the last 25; hovering the chart lights up
-that find on the map, and the one before it, fainter.
+far each find is from the one before (`src/streets-chart.ts`) on a square-root distance scale from
+0 m to an adaptive ceiling: finds from a neighbourhood you know sit low, names typed at random sit
+near the "at random" line, the median distance between two of your finds picked at random. The line
+is the median of the last 25; hovering the chart lights up that find on the map, and the one before
+it, fainter. "3D replay" (`src/streets-3d.ts`, lazy-loaded with Three.js) opens a fullscreen 3D
+timelapse that reconstructs Paris as your finds unfold: Haussmannian blocks and slate roofs rise
+along every found street, parks sprout trees, and 12 landmarks (Eiffel Tower, Arc de Triomphe,
+Notre-Dame, Sacré-Cœur, Louvre Pyramid…) appear when your finds reach them, with Day and Night
+modes, orbit controls and timeline scrubbing.
 Progress stays in the browser. "Copy a link to merge your finds" gives a link
 that adds them to whichever browser opens it: another device, or a friend's, after its own finds and
 in the order they were found, so the replay stays right. The link lists the names in that order,

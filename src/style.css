@@ -1081,3 +1081,233 @@ button {
   margin: 0;
   font-size: 0.75rem;
 }
+
+/* Fullscreen 3D Paris reconstruction timelapse overlay. */
+.replay3d {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: #e6edf2;
+  color: var(--ink);
+  user-select: none;
+}
+
+.replay3d.night {
+  background: #0b1220;
+  color: #f3f5f9;
+}
+
+.replay3d-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.replay3d-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.replay3d-canvas canvas:active {
+  cursor: grabbing;
+}
+
+.replay3d-hud {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  background: rgb(255 253 248 / 0.86);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgb(31 35 40 / 0.1);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.14);
+}
+
+.replay3d.night .replay3d-hud {
+  background: rgb(15 23 38 / 0.78);
+  border-color: rgb(255 255 255 / 0.14);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+
+.replay3d-top-left {
+  top: 1rem;
+  left: 1rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  max-width: min(26rem, calc(100% - 14rem));
+}
+
+.replay3d-title {
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
+.replay3d-stats {
+  margin: 0;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.replay3d.night .replay3d-stats {
+  color: #a8b6cc;
+}
+
+.replay3d-current {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.replay3d.night .replay3d-current {
+  color: #ffbd59;
+}
+
+.replay3d-top-right {
+  top: 1rem;
+  right: 1rem;
+  padding: 0.4rem;
+  gap: 0.35rem;
+}
+
+.replay3d-btn {
+  padding: 0.4rem 0.65rem;
+  font-size: 0.85rem;
+  border-radius: 9px;
+  border: 1px solid rgb(31 35 40 / 0.14);
+  background: rgb(255 255 255 / 0.75);
+  color: var(--ink);
+}
+
+.replay3d.night .replay3d-btn {
+  border-color: rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.08);
+  color: #f3f5f9;
+}
+
+.replay3d-btn:hover {
+  border-color: var(--accent);
+}
+
+.replay3d-btn.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+
+.replay3d.night .replay3d-btn.active {
+  background: #ff9f38;
+  border-color: #ff9f38;
+  color: #0b1220;
+}
+
+.replay3d-play {
+  min-width: 2.3rem;
+  padding-inline: 0.5rem;
+}
+
+.replay3d-close {
+  font-weight: 700;
+}
+
+.replay3d-bottom {
+  left: 50%;
+  bottom: 2rem;
+  transform: translateX(-50%);
+  width: min(36rem, calc(100% - 1.5rem));
+  padding: 0.55rem 0.8rem;
+}
+
+.replay3d-scrubber {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.replay3d.night .replay3d-scrubber {
+  accent-color: #ffaa33;
+}
+
+.replay3d-monuments {
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.replay3d-toast {
+  position: absolute;
+  top: 1.2rem;
+  left: 50%;
+  transform: translate(-50%, -0.5rem);
+  opacity: 0;
+  pointer-events: none;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  background: rgb(31 35 40 / 0.88);
+  color: #ffe399;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  transition:
+    transform 0.28s ease,
+    opacity 0.28s ease;
+}
+
+.replay3d-toast.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+.replay3d-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.45rem;
+  margin: 0;
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.replay3d.night .replay3d-hint {
+  color: rgb(200 215 240 / 0.65);
+}
+
+@media (max-width: 700px) {
+  .replay3d-top-left {
+    top: 0.6rem;
+    left: 0.6rem;
+    max-width: calc(100% - 1.2rem);
+    padding: 0.45rem 0.65rem;
+  }
+
+  .replay3d-top-right {
+    top: auto;
+    bottom: 5.5rem;
+    right: 0.6rem;
+  }
+
+  .replay3d-bottom {
+    bottom: 1.5rem;
+    width: calc(100% - 1.2rem);
+    gap: 0.35rem;
+    padding: 0.45rem 0.6rem;
+  }
+
+  .replay3d-hint {
+    display: none;
+  }
+}

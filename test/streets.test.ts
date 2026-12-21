@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import paris from "../src/maps/paris.json";
 import data from "../src/maps/paris-streets.json";
 import { normalize, packNames, packOrder, Streets, unpackNames, withinOneEdit, type StreetsData } from "../src/streets.ts";
+import { chartScale } from "../src/streets-chart.ts";
+import { isPark, PARIS_MONUMENTS, parsePathRings, planCity } from "../src/streets-3d-city.ts";
 
 const streets = new Streets(data as StreetsData);
 const found = (input: string) => {
@@ -180,5 +182,63 @@ describe("faubourgs and portes", () => {
 
   it("are found by the name alone when no other voie has it", () => {
     expect(found("champerret")).toEqual(["Porte de Champerret"]);
+  });
+});
+
+describe("replay chart scale", () => {
+  it("uses a square-root scale starting at 0 with balanced ticks across Paris distances", () => {
+    // Typical run: mostly 100 m – 4.5 km with one 13 km outlier.
+    const gaps = [...Array.from({ length: 40 }, (_, i) => i * 100), 13000];
+    const trend = Array.from({ length: 41 }, (_, i) => Math.min(3500, i * 80));
+    const scale = chartScale(gaps, trend, 3600);
+    expect(scale.top).toBe(6000);
+    expect(scale.clipped).toBe(true);
+    expect(scale.ticks[0]).toBe(0);
+    expect(scale.ticks.at(-1)).toBe(6000);
+    // 0 -> 1 km gets substantial vertical room (~40%), not crushed like linear or overblown like log10.
+    const span = scale.y(0) - scale.y(scale.top);
+    const share1km = (scale.y(0) - scale.y(1000)) / span;
+    expect(share1km).toBeGreaterThan(0.35);
+    expect(share1km).toBeLessThan(0.5);
+    // Adjacent ticks never crowd each other.
+    for (let i = 1; i < scale.ticks.length; i++) {
+      expect(scale.y(scale.ticks[i - 1]) - scale.y(scale.ticks[i])).toBeGreaterThanOrEqual(14);
+    }
+  });
+});
+
+describe("3D Paris city planner", () => {
+  it("parses street rings and places flanking Haussmannian lots respecting the land mask", () => {
+    const rivoli = streets.groupOf("Rivoli")!;
+    const bastille = streets.groupOf("Bastille")!;
+    const rings = parsePathRings(rivoli.voies[0].d);
+    expect(rings.length).toBeGreaterThan(0);
+    const plan = planCity([rivoli, bastille], data.width, data.height, (x, y) => ({
+      land: x > 10 && x < data.width - 10 && y > 10 && y < data.height - 10,
+      water: false,
+      street: false,
+    }));
+    expect(plan.buildings.length).toBeGreaterThan(20);
+    expect(plan.anchors).toHaveLength(2);
+    // Bastille unlocks the July Column at findIndex 1; Rivoli unlocks Concorde/Louvre at findIndex 0.
+    expect(plan.monumentUnlocks.get("bastille")).toBe(1);
+    expect(plan.monumentUnlocks.get("louvre")).toBe(0);
+    // No building lot may sit inside any monument's clear radius.
+    const cx = data.width / 2;
+    const cy = data.height / 2;
+    for (const b of plan.buildings) {
+      const mx = b.x + cx;
+      const my = b.z + cy;
+      for (const m of PARIS_MONUMENTS) {
+        expect(Math.hypot(mx - m.x, my - m.y)).toBeGreaterThanOrEqual(m.clear - 1e-6);
+      }
+    }
+  });
+
+  it("identifies major Parisian parks and Bois for trees instead of blocks", () => {
+    expect(isPark(80, 260)).toBe(true); // Bois de Boulogne
+    expect(isPark(860, 400)).toBe(true); // Bois de Vincennes
+    expect(isPark(461, 350)).toBe(true); // Jardin du Luxembourg
+    expect(isPark(480, 240)).toBe(false); // Central Paris (Châtelet / Marais)
   });
 });

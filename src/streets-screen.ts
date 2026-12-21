@@ -15,6 +15,7 @@ const NAME_MILESTONES = [100, 250, 500, 1000, 2000, 3000, 4000, 5000];
 /** A timelapse shows finds in the order they were saved: this long per find, within these bounds. */
 const TIMELAPSE_MS = { each: 30, min: 4000, max: 25000 };
 const REPLAY = tr("Replay your finds", "Revoir tes trouvailles");
+const REPLAY_3D = tr("3D replay", "Revoir en 3D");
 
 export const streetsTitle = (mapName: string) => tr(`${mapName} streets`, `Rues de ${mapName}`);
 
@@ -70,9 +71,11 @@ export class StreetsScreen {
   private latest: StreetGroup | null = null;
   private readonly more: HTMLButtonElement;
   private readonly replay: HTMLButtonElement;
+  private readonly replay3d: HTMLButtonElement;
   private timelapseFrame = 0;
   /** Shown from the start of a replay until the next find, tap or stop. */
   private chart: GapChart | null = null;
+  private viewer3d: { destroy(): void } | null = null;
 
   constructor(
     private readonly streets: Streets,
@@ -110,6 +113,7 @@ export class StreetsScreen {
     this.more = button(tr("More", "Plus"), () => this.unfold(!this.panel.classList.contains("unfolded")), "link street-more");
     this.more.setAttribute("aria-expanded", "false");
     this.replay = button(REPLAY, () => this.timelapse(), "link");
+    this.replay3d = button(REPLAY_3D, () => void this.open3D(), "link");
     this.panel = h(
       "aside",
       { class: "streets-panel" },
@@ -130,6 +134,7 @@ export class StreetsScreen {
         "p",
         { class: "street-actions" },
         this.replay,
+        this.replay3d,
         button(tr("Copy a link to merge your finds", "Copier un lien pour fusionner tes trouvailles"), () => void this.share(), "link"),
       ),
     );
@@ -151,6 +156,8 @@ export class StreetsScreen {
 
   destroy(): void {
     cancelAnimationFrame(this.timelapseFrame);
+    this.viewer3d?.destroy();
+    this.viewer3d = null;
     this.panel.remove();
     this.view.onStreet = () => {};
     this.view.setStreetBase(null);
@@ -302,6 +309,26 @@ export class StreetsScreen {
     this.timelapseFrame = 0;
     this.replay.textContent = REPLAY;
     this.update();
+  }
+
+  /** Opens the fullscreen interactive 3D timelapse that reconstructs Paris street by street. */
+  private async open3D(): Promise<void> {
+    this.endTimelapse();
+    if (this.viewer3d) return;
+    if (this.found.length === 0) return this.say(tr("Find a street first.", "Trouve d'abord une rue."));
+    this.replay3d.disabled = true;
+    this.replay3d.textContent = tr("Loading 3D…", "Chargement 3D…");
+    try {
+      const { Paris3DReplay } = await import("./streets-3d.ts");
+      this.viewer3d = new Paris3DReplay(this.streets, this.map, [...this.found], document.body, () => {
+        this.viewer3d = null;
+      });
+    } catch {
+      this.say(tr("3D view is unavailable in this browser.", "La vue 3D n'est pas disponible sur ce navigateur."));
+    } finally {
+      this.replay3d.disabled = false;
+      this.replay3d.textContent = REPLAY_3D;
+    }
   }
 
   private unfold(on: boolean): void {
