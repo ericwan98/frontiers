@@ -8,6 +8,7 @@
     "test": "vitest run",
     "check": "tsc && vitest run && vite build",
     "maps": "for m in world europe africa south-america us france paris paris-streets; do node scripts/build-$m.mjs || exit 1; done",
+    "paris-3d": "node scripts/build-paris-3d.mjs",
     "satellite": "for m in world europe africa south-america us france; do node scripts/build-$m.mjs --satellite || exit 1; done"
   },
   "devDependencies": {

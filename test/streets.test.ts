@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import paris from "../src/maps/paris.json";
 import data from "../src/maps/paris-streets.json";
+import paris3dInline from "../src/maps/paris-buildings.bin?inline";
 import { normalize, packNames, packOrder, Streets, unpackNames, withinOneEdit, type StreetsData } from "../src/streets.ts";
 import { chartScale } from "../src/streets-chart.ts";
-import { isPark, PARIS_MONUMENTS, parsePathRings, planCity } from "../src/streets-3d-city.ts";
+import {
+  buildCityMesh,
+  decodeParis3D,
+  sampleElevationM,
+  triangulateRing,
+} from "../src/streets-3d-data.ts";
 
 const streets = new Streets(data as StreetsData);
 const found = (input: string) => {
@@ -207,38 +213,75 @@ describe("replay chart scale", () => {
   });
 });
 
-describe("3D Paris city planner", () => {
-  it("parses street rings and places flanking Haussmannian lots respecting the land mask", () => {
-    const rivoli = streets.groupOf("Rivoli")!;
-    const bastille = streets.groupOf("Bastille")!;
-    const rings = parsePathRings(rivoli.voies[0].d);
-    expect(rings.length).toBeGreaterThan(0);
-    const plan = planCity([rivoli, bastille], data.width, data.height, (x, y) => ({
-      land: x > 10 && x < data.width - 10 && y > 10 && y < data.height - 10,
-      water: false,
-      street: false,
-    }));
-    expect(plan.buildings.length).toBeGreaterThan(20);
-    expect(plan.anchors).toHaveLength(2);
-    // Bastille unlocks the July Column at findIndex 1; Rivoli unlocks Concorde/Louvre at findIndex 0.
-    expect(plan.monumentUnlocks.get("bastille")).toBe(1);
-    expect(plan.monumentUnlocks.get("louvre")).toBe(0);
-    // No building lot may sit inside any monument's clear radius.
-    const cx = data.width / 2;
-    const cy = data.height / 2;
-    for (const b of plan.buildings) {
-      const mx = b.x + cx;
-      const my = b.z + cy;
-      for (const m of PARIS_MONUMENTS) {
-        expect(Math.hypot(mx - m.x, my - m.y)).toBeGreaterThanOrEqual(m.clear - 1e-6);
-      }
+describe("3D real Paris buildings (IGN BD TOPO + Ville de Paris espaces verts)", () => {
+  const b64 = paris3dInline.slice(paris3dInline.indexOf(",") + 1);
+  const raw = atob(b64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  const paris3d = decodeParis3D(bytes.buffer);
+
+  it("decodes real Paris buildings, official Bois/parks, and real elevation relief", () => {
+    expect(paris3d.width).toBe(paris.width);
+    expect(paris3d.height).toBe(paris.height);
+    expect(paris3d.buildingCount).toBeGreaterThan(90_000);
+    // Official espaces_verts includes Bois de Boulogne and Bois de Vincennes (kind === 0) plus major parks.
+    const bois = paris3d.parks.filter((p) => p.kind === 0);
+    expect(bois.length).toBeGreaterThanOrEqual(2);
+    expect(paris3d.parks.length).toBeGreaterThan(300);
+
+    // Real Parisian relief: Butte Montmartre (Sacré-Cœur) sits far higher than the Seine.
+    const montmartreM = sampleElevationM(paris3d, 484.3, 104.2);
+    const seineM = sampleElevationM(paris3d, 456, 260);
+    expect(montmartreM).toBeGreaterThan(75);
+    expect(seineM).toBeLessThan(45);
+    expect(montmartreM - seineM).toBeGreaterThan(40);
+
+    // Real Tour Montparnasse (~207 m) is present in IGN BD TOPO as a modern high-rise (kind === 2).
+    let maxHeight = 0;
+    for (let i = 0; i < paris3d.buildingCount; i++) {
+      if (paris3d.heightM[i] > maxHeight) maxHeight = paris3d.heightM[i];
     }
+    expect(maxHeight).toBeGreaterThan(190);
   });
 
-  it("identifies major Parisian parks and Bois for trees instead of blocks", () => {
-    expect(isPark(80, 260)).toBe(true); // Bois de Boulogne
-    expect(isPark(860, 400)).toBe(true); // Bois de Vincennes
-    expect(isPark(461, 350)).toBe(true); // Jardin du Luxembourg
-    expect(isPark(480, 240)).toBe(false); // Central Paris (Châtelet / Marais)
+  it("triangulates concave courtyards cleanly and builds GPU city geometry for found streets", () => {
+    // L-shaped concave courtyard polygon (6 vertices -> 4 triangles).
+    const lShape = new Float32Array([0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10]);
+    const tris = triangulateRing(lShape, 0, 6);
+    expect(tris).toHaveLength(12); // 4 triangles * 3 indices
+
+    const voieIndexMap = new Map<string, number>();
+    for (let i = 0; i < data.voies.length; i++) voieIndexMap.set(data.voies[i].n, i);
+    const rivoli = streets.groupOf("Rivoli")!;
+    const bastille = streets.groupOf("Bastille")!;
+    const city = buildCityMesh(paris3d, [rivoli, bastille], voieIndexMap);
+
+    // Real IGN buildings linked to Rue de Rivoli + Place/Rue de la Bastille!
+    expect(city.buildingCount).toBeGreaterThan(100);
+    expect(city.positions.length).toBeGreaterThan(0);
+    expect(city.indices.length).toBeGreaterThan(0);
+    expect(city.buildingsByFind).toHaveLength(2);
+    expect(city.buildingsByFind[1]).toBeGreaterThan(city.buildingsByFind[0]);
+    expect(city.monumentUnlocks.get("louvre")).toBe(0);
+    expect(city.monumentUnlocks.get("bastille")).toBe(1);
+
+    // Every triangle's geometric winding cross-product must align with its vertex normal (no inside-out walls or culled roofs!).
+    let aligned = 0;
+    const sampleTris = Math.min(300, Math.floor(city.indices.length / 3));
+    for (let t = 0; t < sampleTris; t++) {
+      const a = city.indices[t * 3], b = city.indices[t * 3 + 1], c = city.indices[t * 3 + 2];
+      const ux = city.positions[b * 3] - city.positions[a * 3];
+      const uy = city.positions[b * 3 + 1] - city.positions[a * 3 + 1];
+      const uz = city.positions[b * 3 + 2] - city.positions[a * 3 + 2];
+      const vx = city.positions[c * 3] - city.positions[a * 3];
+      const vy = city.positions[c * 3 + 1] - city.positions[a * 3 + 1];
+      const vz = city.positions[c * 3 + 2] - city.positions[a * 3 + 2];
+      const cx = uy * vz - uz * vy;
+      const cy = uz * vx - ux * vz;
+      const cz = ux * vy - uy * vx;
+      const dot = cx * city.normals[a * 3] + cy * city.normals[a * 3 + 1] + cz * city.normals[a * 3 + 2];
+      if (dot >= -1e-6) aligned++;
+    }
+    expect(aligned).toBe(sampleTris);
   });
 });

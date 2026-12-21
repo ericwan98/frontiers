@@ -19,11 +19,14 @@ far each find is from the one before (`src/streets-chart.ts`) on a square-root d
 0 m to an adaptive ceiling: finds from a neighbourhood you know sit low, names typed at random sit
 near the "at random" line, the median distance between two of your finds picked at random. The line
 is the median of the last 25; hovering the chart lights up that find on the map, and the one before
-it, fainter. "3D replay" (`src/streets-3d.ts`, lazy-loaded with Three.js) opens a fullscreen 3D
-timelapse that reconstructs Paris as your finds unfold: Haussmannian blocks and slate roofs rise
-along every found street, parks sprout trees, and 12 landmarks (Eiffel Tower, Arc de Triomphe,
-Notre-Dame, Sacré-Cœur, Louvre Pyramid…) appear when your finds reach them, with Day and Night
-modes, orbit controls and timeline scrubbing.
+it, fainter. "3D replay" (`src/streets-3d.ts`, lazy-loaded with Three.js and `src/maps/paris-buildings.bin`)
+opens a fullscreen 3D timelapse that reconstructs real Paris as your finds unfold: 99,306 real
+buildings from IGN BD TOPO V3 (actual footprints, heights and ground elevation, Licence Ouverte
+Etalab 2.0) rise along every found street on real Parisian topography (Montmartre, Belleville,
+Montagne Sainte-Geneviève), 429 official Ville de Paris parks and Bois (`espaces_verts`, ODbL) form
+the forest canopy, and 10 sculpted hero landmarks (Eiffel Tower, Arc de Triomphe, Notre-Dame,
+Sacré-Cœur, Louvre Pyramid…) appear when your finds reach them, with Golden Hour, Night and Day
+atmospheres, bloom post-processing, cinematic orbit and timeline scrubbing.
 Progress stays in the browser. "Copy a link to merge your finds" gives a link
 that adds them to whichever browser opens it: another device, or a friend's, after its own finds and
 in the order they were found, so the replay stays right. The link lists the names in that order,

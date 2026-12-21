@@ -1,334 +1,427 @@
-// Procedural 3D miniature landmarks of Paris for the architectural diorama replay.
+// 10 sculpted hero landmarks perched on Paris's real IGN elevation grid.
+// All other famous buildings (Tour Montparnasse, Louvre U-wings, Grand Palais, Centre Pompidou,
+// BNF, Front de Seine, Hôtel de Ville, gares...) render directly from real IGN BD TOPO V3 geometry.
 import * as THREE from "three";
-import type { MonumentId, MonumentSpec } from "./streets-3d-city.ts";
+import { type MonumentId, type MonumentSpec, type Paris3DData, terrainY } from "./streets-3d-data.ts";
 
-export interface MonumentVisual {
+export interface BuiltMonument {
   spec: MonumentSpec;
   group: THREE.Group;
-  /** Optional night-only rotating beacon (Eiffel Tower summit searchlight). */
+  /** Real terrain base elevation in world units. */
+  baseY: number;
+  /** Ground halo ring that expands when the landmark unlocks. */
+  ring: THREE.Mesh;
+  /** Rotating searchlight beam on the Eiffel Tower. */
   beacon?: THREE.Object3D;
-  /** Materials whose emissive glow intensifies in night mode. */
+  /** Sparkling champagne lights on the Eiffel Tower. */
+  sparkles?: THREE.Points;
+  /** Materials whose emissive glow ramps up in Golden Hour & Night modes. */
   glowMaterials: THREE.MeshStandardMaterial[];
-  /** Ring pulse on the ground when the monument unlocks. */
-  halo: THREE.Mesh;
 }
 
-interface Palette {
-  limestone: THREE.MeshStandardMaterial;
-  whiteStone: THREE.MeshStandardMaterial;
-  zincRoof: THREE.MeshStandardMaterial;
-  iron: THREE.MeshStandardMaterial;
-  gold: THREE.MeshStandardMaterial;
-  verdigris: THREE.MeshStandardMaterial;
-  darkGlass: THREE.MeshStandardMaterial;
-  crystalGlass: THREE.MeshStandardMaterial;
-  bronze: THREE.MeshStandardMaterial;
-  pinkGranite: THREE.MeshStandardMaterial;
-}
+export function createMonuments(
+  specs: readonly MonumentSpec[],
+  data: Paris3DData,
+): Map<MonumentId, BuiltMonument> {
+  const cx = data.width / 2;
+  const cy = data.height / 2;
+  const out = new Map<MonumentId, BuiltMonument>();
 
-function makePalette(): Palette {
-  const std = (color: number, roughness: number, metalness = 0.05) =>
-    new THREE.MeshStandardMaterial({ color, roughness, metalness });
-  return {
-    limestone: std(0xf2ead9, 0.78, 0.04),
-    whiteStone: std(0xfaf7f0, 0.7, 0.05),
-    zincRoof: std(0x526375, 0.58, 0.25),
-    iron: std(0x6e594a, 0.55, 0.55),
-    gold: std(0xf0b83a, 0.28, 0.82),
-    verdigris: std(0x5a9e8c, 0.45, 0.35),
-    darkGlass: std(0x2a3545, 0.22, 0.65),
-    crystalGlass: new THREE.MeshStandardMaterial({
-      color: 0xdcf0ff,
-      roughness: 0.12,
-      metalness: 0.35,
-      transparent: true,
-      opacity: 0.78,
-    }),
-    bronze: std(0x5c6958, 0.42, 0.6),
-    pinkGranite: std(0xd9a796, 0.62, 0.08),
-  };
-}
-
-function add(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
-  return mesh;
-}
-
-function buildEiffel(p: Palette, glow: THREE.MeshStandardMaterial[]): { root: THREE.Group; beacon: THREE.Object3D } {
-  const root = new THREE.Group();
-  const iron = p.iron.clone();
-  glow.push(iron);
-  // 4 sweeping inclined legs meeting at 1st and 2nd platforms.
-  const corners: [number, number][] = [
-    [-1, -1],
-    [1, -1],
-    [1, 1],
-    [-1, 1],
-  ];
-  for (const [sx, sz] of corners) {
-    const legLow = add(root, new THREE.CylinderGeometry(0.55, 1.05, 8.2, 4), iron, sx * 2.85, 3.8, sz * 2.85);
-    legLow.rotation.set(sz * 0.29, Math.PI / 4, -sx * 0.29);
-    const legMid = add(root, new THREE.CylinderGeometry(0.38, 0.58, 7.6, 4), iron, sx * 1.35, 10.6, sz * 1.35);
-    legMid.rotation.set(sz * 0.16, Math.PI / 4, -sx * 0.16);
-  }
-  // Base plinth and 1st / 2nd platforms.
-  add(root, new THREE.BoxGeometry(7.2, 0.55, 7.2), p.limestone, 0, 0.27, 0);
-  add(root, new THREE.BoxGeometry(4.7, 0.8, 4.7), iron, 0, 7.4, 0);
-  add(root, new THREE.BoxGeometry(2.9, 0.7, 2.9), iron, 0, 14.2, 0);
-  // Tapered upper lattice tower, summit platform and spire.
-  const shaft = add(root, new THREE.CylinderGeometry(0.52, 1.4, 15.5, 4), iron, 0, 22.1, 0);
-  shaft.rotation.y = Math.PI / 4;
-  add(root, new THREE.CylinderGeometry(0.85, 0.85, 0.8, 8), iron, 0, 30.0, 0);
-  add(root, new THREE.CylinderGeometry(0.08, 0.3, 5.5, 6), iron, 0, 33.1, 0);
-
-  // Subtle golden summit searchlight beam (visible in night mode).
-  const beacon = new THREE.Group();
-  beacon.position.set(0, 31.2, 0);
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xffe29a,
-    transparent: true,
-    opacity: 0.22,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
+  const limestone = new THREE.MeshStandardMaterial({
+    color: 0xf4ead6,
+    roughness: 0.6,
+    metalness: 0.05,
+    emissive: new THREE.Color(0x6b4e2b),
+    emissiveIntensity: 0.15,
   });
-  const coneGeo = new THREE.ConeGeometry(8.5, 95, 16, 1, true);
-  coneGeo.translate(0, -47.5, 0);
-  coneGeo.rotateX(Math.PI / 2);
-  const beam1 = new THREE.Mesh(coneGeo, beamMat);
-  const beam2 = new THREE.Mesh(coneGeo, beamMat);
-  beam2.rotation.y = Math.PI;
-  beacon.add(beam1, beam2);
-  beacon.visible = false;
-  root.add(beacon);
+  const warmStone = new THREE.MeshStandardMaterial({
+    color: 0xe6d4b3,
+    roughness: 0.65,
+    metalness: 0.05,
+    emissive: new THREE.Color(0x664825),
+    emissiveIntensity: 0.15,
+  });
+  const whiteMarble = new THREE.MeshStandardMaterial({
+    color: 0xfbf8f1,
+    roughness: 0.45,
+    metalness: 0.06,
+    emissive: new THREE.Color(0x6e593d),
+    emissiveIntensity: 0.15,
+  });
+  const slate = new THREE.MeshStandardMaterial({ color: 0x3b485b, roughness: 0.48, metalness: 0.3 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x8a6d52, roughness: 0.42, metalness: 0.62 });
+  const verdigris = new THREE.MeshStandardMaterial({ color: 0x56a392, roughness: 0.45, metalness: 0.35 });
+  const gold = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    roughness: 0.2,
+    metalness: 0.88,
+    emissive: new THREE.Color(0xffb422),
+    emissiveIntensity: 0.35,
+  });
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0xbfe8ff,
+    roughness: 0.08,
+    metalness: 0.75,
+    transparent: true,
+    opacity: 0.78,
+    emissive: new THREE.Color(0xffb84d),
+    emissiveIntensity: 0.35,
+  });
 
-  return { root, beacon };
-}
+  for (const spec of specs) {
+    const group = new THREE.Group();
+    const baseY = terrainY(data, spec.x, spec.y);
+    group.position.set(spec.x - cx, baseY, spec.y - cy);
+    group.scale.setScalar(0.0001);
+    group.visible = false;
 
-function buildTriomphe(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const stone = p.limestone.clone();
-  glow.push(stone);
-  // Circular Étoile plaza base.
-  add(root, new THREE.CylinderGeometry(5.6, 5.9, 0.45, 24), stone, 0, 0.22, 0);
-  const arch = new THREE.Group();
-  // Champs-Élysées / Grande Armée axis.
-  arch.rotation.y = -0.44;
-  // Two monumental piers framing the central opening.
-  add(arch, new THREE.BoxGeometry(2.1, 6.8, 4.0), stone, -2.15, 3.6, 0);
-  add(arch, new THREE.BoxGeometry(2.1, 6.8, 4.0), stone, 2.15, 3.6, 0);
-  // Upper entablature, cornice and attic.
-  add(arch, new THREE.BoxGeometry(6.5, 2.4, 4.1), stone, 0, 8.1, 0);
-  add(arch, new THREE.BoxGeometry(7.0, 0.55, 4.5), stone, 0, 9.5, 0);
-  add(arch, new THREE.BoxGeometry(6.3, 1.3, 3.9), stone, 0, 10.35, 0);
-  root.add(arch);
-  return root;
-}
-
-function buildNotreDame(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const stone = p.limestone.clone();
-  glow.push(stone);
-  root.rotation.y = -0.35;
-  // Twin iconic western towers.
-  add(root, new THREE.BoxGeometry(2.1, 11.2, 2.1), stone, -2.2, 5.6, -1.5);
-  add(root, new THREE.BoxGeometry(2.1, 11.2, 2.1), stone, -2.2, 5.6, 1.5);
-  // Central facade & rose window disc.
-  add(root, new THREE.BoxGeometry(1.9, 8.2, 2.4), stone, -2.2, 4.1, 0);
-  const rose = add(root, new THREE.CylinderGeometry(0.85, 0.85, 0.25, 16), p.gold, -3.2, 5.6, 0);
-  rose.rotation.z = Math.PI / 2;
-  // Nave, transept and pitched lead roof.
-  add(root, new THREE.BoxGeometry(7.4, 6.6, 4.2), stone, 2.2, 3.3, 0);
-  add(root, new THREE.BoxGeometry(2.2, 6.8, 6.6), stone, 2.2, 3.4, 0);
-  const roof = add(root, new THREE.CylinderGeometry(0.15, 2.6, 7.6, 4), p.zincRoof, 2.2, 7.5, 0);
-  roof.rotation.set(0, Math.PI / 4, Math.PI / 2);
-  roof.scale.set(0.65, 1, 1.15);
-  // Slender Gothic flèche spire.
-  add(root, new THREE.ConeGeometry(0.45, 9.5, 6), p.zincRoof, 2.2, 13.0, 0);
-  return root;
-}
-
-function buildSacreCoeur(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const white = p.whiteStone.clone();
-  glow.push(white);
-  // Stepped Butte Montmartre limestone terraces.
-  add(root, new THREE.CylinderGeometry(7.5, 9.2, 1.8, 12), p.limestone, 0, 0.9, 0);
-  add(root, new THREE.CylinderGeometry(5.8, 7.0, 1.8, 12), p.limestone, 0, 2.7, 0);
-  add(root, new THREE.CylinderGeometry(4.5, 5.4, 1.2, 12), white, 0, 4.2, 0);
-  // Basilica body.
-  add(root, new THREE.BoxGeometry(5.4, 4.8, 6.8), white, 0, 7.2, 0);
-  // Tall elongated Romano-Byzantine central dome.
-  add(root, new THREE.CylinderGeometry(1.7, 1.85, 3.4, 16), white, 0, 11.2, 0);
-  const dome = add(root, new THREE.SphereGeometry(1.75, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), white, 0, 12.8, 0);
-  dome.scale.set(1, 2.1, 1);
-  add(root, new THREE.CylinderGeometry(0.32, 0.45, 2.1, 10), white, 0, 17.2, 0);
-  // Four corner cupolas.
-  for (const [cx, cz] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) {
-    const sub = add(root, new THREE.SphereGeometry(0.85, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), white, cx, 9.6, cz);
-    sub.scale.set(1, 1.75, 1);
-  }
-  // Rear campanile tower.
-  add(root, new THREE.BoxGeometry(1.6, 8.6, 1.6), white, 0, 9.2, -3.4);
-  const campDome = add(root, new THREE.SphereGeometry(0.78, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), white, 0, 13.5, -3.4);
-  campDome.scale.set(1, 1.8, 1);
-  return root;
-}
-
-function buildLouvre(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const crystal = p.crystalGlass.clone();
-  glow.push(crystal);
-  root.rotation.y = -0.34;
-  // U-shaped Palais du Louvre wings framing Cour Napoléon.
-  add(root, new THREE.BoxGeometry(11.0, 4.0, 2.0), p.limestone, 0, 2.0, -4.6);
-  add(root, new THREE.BoxGeometry(11.0, 1.1, 2.1), p.zincRoof, 0, 4.5, -4.6);
-  add(root, new THREE.BoxGeometry(11.0, 4.0, 2.0), p.limestone, 0, 2.0, 4.6);
-  add(root, new THREE.BoxGeometry(11.0, 1.1, 2.1), p.zincRoof, 0, 4.5, 4.6);
-  add(root, new THREE.BoxGeometry(2.2, 4.4, 11.2), p.limestone, 4.8, 2.2, 0);
-  add(root, new THREE.BoxGeometry(2.3, 1.2, 11.3), p.zincRoof, 4.8, 4.9, 0);
-  // Central glass Pyramid + crisp golden-steel wireframe edges.
-  const pyrGeo = new THREE.ConeGeometry(3.4, 4.8, 4);
-  const pyr = add(root, pyrGeo, crystal, -0.8, 2.4, 0);
-  pyr.rotation.y = Math.PI / 4;
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pyrGeo), new THREE.LineBasicMaterial({ color: 0xe6c37a }));
-  edges.position.copy(pyr.position);
-  edges.rotation.copy(pyr.rotation);
-  root.add(edges);
-  return root;
-}
-
-function buildPantheon(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const stone = p.limestone.clone();
-  glow.push(stone);
-  add(root, new THREE.BoxGeometry(7.2, 4.6, 5.2), stone, 0, 2.3, 0);
-  add(root, new THREE.BoxGeometry(5.2, 4.6, 7.2), stone, 0, 2.3, 0);
-  add(root, new THREE.CylinderGeometry(2.5, 2.6, 4.0, 20), stone, 0, 6.6, 0);
-  const dome = add(root, new THREE.SphereGeometry(2.45, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), p.zincRoof, 0, 8.6, 0);
-  dome.scale.set(1, 1.25, 1);
-  add(root, new THREE.CylinderGeometry(0.45, 0.55, 2.2, 10), stone, 0, 12.2, 0);
-  return root;
-}
-
-function buildInvalides(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const gold = p.gold.clone();
-  glow.push(gold);
-  add(root, new THREE.BoxGeometry(8.2, 4.4, 8.2), p.limestone, 0, 2.2, 0);
-  add(root, new THREE.CylinderGeometry(2.9, 3.1, 4.2, 20), p.limestone, 0, 6.5, 0);
-  const dome = add(root, new THREE.SphereGeometry(2.9, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), gold, 0, 8.6, 0);
-  dome.scale.set(1, 1.4, 1);
-  add(root, new THREE.CylinderGeometry(0.32, 0.55, 2.6, 10), gold, 0, 13.6, 0);
-  add(root, new THREE.ConeGeometry(0.25, 1.8, 8), gold, 0, 15.6, 0);
-  return root;
-}
-
-function buildMontparnasse(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const glass = p.darkGlass.clone();
-  glow.push(glass);
-  root.rotation.y = 0.25;
-  add(root, new THREE.BoxGeometry(3.8, 24.5, 2.2), glass, 0, 12.25, 0);
-  add(root, new THREE.BoxGeometry(4.0, 0.6, 2.4), p.zincRoof, 0, 24.6, 0);
-  return root;
-}
-
-function buildOpera(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const domeMat = p.verdigris.clone();
-  glow.push(domeMat);
-  root.rotation.y = -0.1;
-  add(root, new THREE.BoxGeometry(6.8, 5.2, 8.4), p.limestone, 0, 2.6, 0);
-  add(root, new THREE.BoxGeometry(5.6, 2.4, 2.4), p.limestone, 0, 6.2, -1.8);
-  const dome = add(root, new THREE.SphereGeometry(2.4, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeMat, 0, 5.2, 0.8);
-  dome.scale.set(1, 1.15, 1);
-  add(root, new THREE.SphereGeometry(0.45, 10, 8), p.gold, 0, 8.2, 0.8);
-  return root;
-}
-
-function buildPompidou(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const white = p.whiteStone.clone();
-  glow.push(white);
-  root.rotation.y = 0.16;
-  add(root, new THREE.BoxGeometry(3.6, 7.6, 7.2), white, 0, 3.8, 0);
-  // Signature primary colour structural pipes.
-  add(root, new THREE.BoxGeometry(0.55, 7.2, 1.2), new THREE.MeshStandardMaterial({ color: 0x1e6bd6, roughness: 0.4 }), 2.0, 3.8, -2.0);
-  add(root, new THREE.BoxGeometry(0.55, 7.2, 1.2), new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.4 }), 2.0, 3.8, 0);
-  add(root, new THREE.BoxGeometry(0.55, 7.2, 1.2), new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.4 }), 2.0, 3.8, 2.0);
-  return root;
-}
-
-function buildConcorde(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const gold = p.gold.clone();
-  glow.push(gold);
-  add(root, new THREE.CylinderGeometry(4.2, 4.5, 0.4, 8), p.limestone, 0, 0.2, 0);
-  add(root, new THREE.BoxGeometry(1.6, 2.2, 1.6), p.limestone, 0, 1.4, 0);
-  const shaft = add(root, new THREE.CylinderGeometry(0.32, 0.58, 7.4, 4), p.pinkGranite, 0, 6.2, 0);
-  shaft.rotation.y = Math.PI / 4;
-  const tip = add(root, new THREE.ConeGeometry(0.34, 1.1, 4), gold, 0, 10.45, 0);
-  tip.rotation.y = Math.PI / 4;
-  return root;
-}
-
-function buildBastille(p: Palette, glow: THREE.MeshStandardMaterial[]): THREE.Group {
-  const root = new THREE.Group();
-  const gold = p.gold.clone();
-  glow.push(gold);
-  add(root, new THREE.CylinderGeometry(3.8, 4.1, 0.5, 20), p.limestone, 0, 0.25, 0);
-  add(root, new THREE.CylinderGeometry(1.5, 1.8, 1.8, 12), p.limestone, 0, 1.4, 0);
-  add(root, new THREE.CylinderGeometry(0.45, 0.58, 7.6, 12), p.bronze, 0, 6.1, 0);
-  add(root, new THREE.SphereGeometry(0.65, 12, 10), gold, 0, 10.5, 0);
-  return root;
-}
-
-const BUILDERS: Record<MonumentId, (p: Palette, glow: THREE.MeshStandardMaterial[]) => { root: THREE.Group; beacon?: THREE.Object3D }> = {
-  eiffel: buildEiffel,
-  triomphe: (p, g) => ({ root: buildTriomphe(p, g) }),
-  notredame: (p, g) => ({ root: buildNotreDame(p, g) }),
-  sacrecoeur: (p, g) => ({ root: buildSacreCoeur(p, g) }),
-  louvre: (p, g) => ({ root: buildLouvre(p, g) }),
-  pantheon: (p, g) => ({ root: buildPantheon(p, g) }),
-  invalides: (p, g) => ({ root: buildInvalides(p, g) }),
-  montparnasse: (p, g) => ({ root: buildMontparnasse(p, g) }),
-  opera: (p, g) => ({ root: buildOpera(p, g) }),
-  pompidou: (p, g) => ({ root: buildPompidou(p, g) }),
-  concorde: (p, g) => ({ root: buildConcorde(p, g) }),
-  bastille: (p, g) => ({ root: buildBastille(p, g) }),
-};
-
-/** Builds all 12 Paris monument meshes positioned in world space, hidden until unlocked. */
-export function createMonuments(specs: readonly MonumentSpec[], width: number, height: number): MonumentVisual[] {
-  const palette = makePalette();
-  const cx = width / 2;
-  const cy = height / 2;
-  return specs.map((spec) => {
     const glowMaterials: THREE.MeshStandardMaterial[] = [];
-    const { root, beacon } = BUILDERS[spec.id](palette, glowMaterials);
-    root.position.set(spec.x - cx, 0, spec.y - cy);
-    root.scale.set(1, 0.001, 1);
-    root.visible = false;
+    let beacon: THREE.Object3D | undefined;
+    let sparkles: THREE.Points | undefined;
 
-    // Ground ring halo that expands once when the monument unlocks.
-    const haloGeo = new THREE.RingGeometry(spec.clear * 0.65, spec.clear * 0.95, 32);
-    haloGeo.rotateX(-Math.PI / 2);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffb347,
+    switch (spec.id) {
+      case "eiffel": {
+        // Real metric proportion (~330 m * 0.24 = ~76 units tall!) with curved parabolic iron silhouette.
+        const towerMat = iron.clone();
+        towerMat.emissive = new THREE.Color(0xffaa38);
+        towerMat.emissiveIntensity = 0.22;
+        glowMaterials.push(towerMat);
+
+        const tierPts: [number, number][] = [
+          [0, 5.2],
+          [11, 3.3],
+          [24, 1.9],
+          [42, 0.95],
+          [66, 0.35],
+        ];
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            for (let t = 0; t < tierPts.length - 1; t++) {
+              const [y0, r0] = tierPts[t];
+              const [y1, r1] = tierPts[t + 1];
+              const p0 = new THREE.Vector3(sx * r0, y0, sz * r0);
+              const p1 = new THREE.Vector3(sx * r1, y1, sz * r1);
+              const dir = p1.clone().sub(p0);
+              const len = dir.length();
+              const radBottom = Math.max(0.18, 0.95 - t * 0.2);
+              const radTop = Math.max(0.14, 0.72 - t * 0.16);
+              const seg = new THREE.Mesh(new THREE.CylinderGeometry(radTop, radBottom, len, 4), towerMat);
+              seg.position.copy(p0).addScaledVector(dir, 0.5);
+              seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+              group.add(seg);
+            }
+          }
+        }
+        // Decorative base arches between the four legs.
+        for (let a = 0; a < 4; a++) {
+          const arch = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.38, 6, 16, Math.PI), towerMat);
+          arch.position.y = 4.0;
+          arch.rotation.y = (a * Math.PI) / 2;
+          const dist = 3.7;
+          arch.position.x = Math.sin(arch.rotation.y) * dist;
+          arch.position.z = Math.cos(arch.rotation.y) * dist;
+          group.add(arch);
+        }
+        const decks: [number, number, number][] = [
+          [11.5, 8.2, 1.3],
+          [24.5, 5.0, 1.1],
+          [65.5, 2.2, 1.5],
+        ];
+        for (const [dy, w, h] of decks) {
+          const d = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), towerMat);
+          d.position.y = dy;
+          group.add(d);
+        }
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.85, 26, 6), towerMat);
+        spire.position.y = 53;
+        group.add(spire);
+        const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, 9.5, 6), gold);
+        antenna.position.y = 70.5;
+        group.add(antenna);
+
+        // Twinkling champagne sparkle points clustered up the tower.
+        const sparkPos = new Float32Array(48 * 3);
+        for (let i = 0; i < 48; i++) {
+          const u = i / 48;
+          const y = 3 + u * 64;
+          const spread = 4.6 * Math.pow(1 - u, 1.4) + 0.3;
+          const ang = i * 2.39996;
+          sparkPos[i * 3] = Math.cos(ang) * spread;
+          sparkPos[i * 3 + 1] = y;
+          sparkPos[i * 3 + 2] = Math.sin(ang) * spread;
+        }
+        const sparkGeo = new THREE.BufferGeometry();
+        sparkGeo.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+        const sparkMat = new THREE.PointsMaterial({
+          color: 0xffe49e,
+          size: 3.0,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        sparkles = new THREE.Points(sparkGeo, sparkMat);
+        group.add(sparkles);
+
+        // Twin rotating soft-fading volumetric searchlight beams sweeping Paris.
+        const beamGroup = new THREE.Group();
+        beamGroup.position.y = 66.5;
+        const beamMat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uColor: { value: new THREE.Color(0xffe9a8) },
+          },
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            varying vec3 vNorm;
+            varying vec3 vViewDir;
+            void main() {
+              vUv = uv;
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vNorm = normalize(mat3(modelMatrix) * normal);
+              vViewDir = normalize(cameraPosition - wp.xyz);
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: /* glsl */ `
+            uniform vec3 uColor;
+            varying vec2 vUv;
+            varying vec3 vNorm;
+            varying vec3 vViewDir;
+            void main() {
+              // ConeGeometry uv.y = 1 at tip (tower), 0 at far open mouth -> smooth falloff to 0 at far end!
+              float axial = pow(clamp(vUv.y, 0.0, 1.0), 1.9) * smoothstep(0.0, 0.14, vUv.y);
+              float edge = pow(abs(dot(normalize(vNorm), normalize(vViewDir))), 2.2);
+              float alpha = axial * edge * 0.34;
+              gl_FragColor = vec4(uColor, alpha);
+            }
+          `,
+        });
+        const beamGeo = new THREE.ConeGeometry(10.5, 130, 24, 1, true);
+        beamGeo.translate(0, -65, 0);
+        beamGeo.rotateZ(Math.PI / 2);
+        const beam1 = new THREE.Mesh(beamGeo, beamMat);
+        const beam2 = new THREE.Mesh(beamGeo, beamMat);
+        beam2.rotation.y = Math.PI;
+        beamGroup.add(beam1, beam2);
+        group.add(beamGroup);
+        beacon = beamGroup;
+        break;
+      }
+
+      case "triomphe": {
+        const mat = limestone.clone();
+        glowMaterials.push(mat);
+        const pillarGeo = new THREE.BoxGeometry(2.6, 13.5, 5.2);
+        const pL = new THREE.Mesh(pillarGeo, mat);
+        pL.position.set(-2.9, 6.75, 0);
+        const pR = new THREE.Mesh(pillarGeo, mat);
+        pR.position.set(2.9, 6.75, 0);
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.2, 4.4, 5.6), mat);
+        lintel.position.y = 12.2;
+        const attic = new THREE.Mesh(new THREE.BoxGeometry(9.6, 1.4, 5.9), warmStone);
+        attic.position.y = 14.9;
+        const flameMat = new THREE.MeshStandardMaterial({
+          color: 0xffd166,
+          emissive: new THREE.Color(0xff7b00),
+          emissiveIntensity: 1.6,
+        });
+        glowMaterials.push(flameMat);
+        const flame = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), flameMat);
+        flame.position.y = 1.0;
+        group.add(pL, pR, lintel, attic, flame);
+        group.rotation.y = -0.34;
+        break;
+      }
+
+      case "notredame": {
+        const mat = warmStone.clone();
+        glowMaterials.push(mat);
+        const nave = new THREE.Mesh(new THREE.BoxGeometry(6.8, 10.5, 16.5), mat);
+        nave.position.y = 5.25;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(4.8, 4.5, 4), slate);
+        roof.scale.set(0.95, 1, 2.2);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 12.2;
+        const transept = new THREE.Mesh(new THREE.BoxGeometry(12.0, 10.0, 4.4), mat);
+        transept.position.set(0, 5.0, 0.8);
+        const tGeo = new THREE.BoxGeometry(2.7, 17.5, 2.9);
+        const tL = new THREE.Mesh(tGeo, mat);
+        tL.position.set(-2.3, 8.75, -7.8);
+        const tR = new THREE.Mesh(tGeo, mat);
+        tR.position.set(2.3, 8.75, -7.8);
+        const roseMat = new THREE.MeshStandardMaterial({
+          color: 0xffb703,
+          emissive: new THREE.Color(0xff9914),
+          emissiveIntensity: 1.3,
+        });
+        glowMaterials.push(roseMat);
+        const rose = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.5, 16), roseMat);
+        rose.rotation.x = Math.PI / 2;
+        rose.position.set(0, 9.2, -8.35);
+        const fleche = new THREE.Mesh(new THREE.ConeGeometry(0.65, 14.0, 6), slate);
+        fleche.position.set(0, 19.0, 1.0);
+        const cross = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), gold);
+        cross.position.set(0, 26.2, 1.0);
+        group.add(nave, roof, transept, tL, tR, rose, fleche, cross);
+        group.rotation.y = 0.42;
+        break;
+      }
+
+      case "sacrecoeur": {
+        const mat = whiteMarble.clone();
+        glowMaterials.push(mat);
+        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 8.4, 3.0, 16), mat);
+        plinth.position.y = 1.5;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(8.5, 8.2, 11.2), mat);
+        body.position.y = 6.8;
+        const mainDome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 18, 14), mat);
+        mainDome.scale.set(1, 1.65, 1);
+        mainDome.position.y = 13.8;
+        const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.75, 4.2, 10), mat);
+        lantern.position.y = 19.6;
+        group.add(plinth, body, mainDome, lantern);
+        for (const [dx, dz] of [[-2.9, -2.9], [2.9, -2.9], [-2.9, 2.9], [2.9, 2.9]]) {
+          const small = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 10), mat);
+          small.scale.set(1, 1.45, 1);
+          small.position.set(dx, 12.2, dz);
+          group.add(small);
+        }
+        const campanile = new THREE.Mesh(new THREE.BoxGeometry(2.6, 15.5, 2.6), mat);
+        campanile.position.set(0, 11.0, -5.8);
+        group.add(campanile);
+        break;
+      }
+
+      case "louvre": {
+        // Real IGN BD TOPO renders the entire Palais du Louvre U-wings around Cour Napoléon;
+        // here we add the crystal-glass Pyramid & glowing museum atrium at its heart.
+        const pyrMat = glass.clone();
+        glowMaterials.push(pyrMat);
+        const pyr = new THREE.Mesh(new THREE.ConeGeometry(5.6, 7.6, 4), pyrMat);
+        pyr.rotation.y = Math.PI / 4;
+        pyr.position.y = 3.8;
+        const wire = new THREE.Mesh(
+          new THREE.ConeGeometry(5.68, 7.68, 4),
+          new THREE.MeshBasicMaterial({ color: 0xfff0c8, wireframe: true, transparent: true, opacity: 0.65 }),
+        );
+        wire.rotation.y = Math.PI / 4;
+        wire.position.y = 3.8;
+        const coreGlow = new THREE.Mesh(
+          new THREE.BoxGeometry(3.2, 0.8, 3.2),
+          new THREE.MeshBasicMaterial({ color: 0xffcf70 }),
+        );
+        coreGlow.position.y = 0.5;
+        group.add(pyr, wire, coreGlow);
+        for (const [dx, dz] of [[-5.2, -3.5], [5.2, -3.5], [0, 5.8]]) {
+          const mini = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.0, 4), pyrMat);
+          mini.rotation.y = Math.PI / 4;
+          mini.position.set(dx, 1.0, dz);
+          group.add(mini);
+        }
+        group.rotation.y = -0.36;
+        break;
+      }
+
+      case "pantheon": {
+        const mat = limestone.clone();
+        glowMaterials.push(mat);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(9.6, 6.8, 11.4), mat);
+        base.position.y = 3.4;
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.7, 5.4, 18), mat);
+        drum.position.y = 9.2;
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(3.5, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), slate);
+        dome.scale.set(1, 1.35, 1);
+        dome.position.y = 11.8;
+        const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 3.4, 8), gold);
+        finial.position.y = 17.5;
+        group.add(base, drum, dome, finial);
+        break;
+      }
+
+      case "invalides": {
+        const mat = limestone.clone();
+        const goldMat = gold.clone();
+        glowMaterials.push(mat, goldMat);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(10.8, 7.6, 10.8), mat);
+        base.position.y = 3.8;
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 4.3, 6.2, 18), mat);
+        drum.position.y = 10.5;
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(4.0, 18, 14, 0, Math.PI * 2, 0, Math.PI / 2), goldMat);
+        dome.scale.set(1, 1.45, 1);
+        dome.position.y = 13.5;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.75, 6.8, 10), goldMat);
+        spire.position.y = 22.0;
+        group.add(base, drum, dome, spire);
+        break;
+      }
+
+      case "opera": {
+        const mat = limestone.clone();
+        const domeMat = verdigris.clone();
+        glowMaterials.push(mat, domeMat);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(10.2, 7.8, 13.2), mat);
+        body.position.y = 3.9;
+        const pediment = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.2, 2.2), gold);
+        pediment.position.set(0, 8.6, 5.2);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(3.8, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+        dome.position.set(0, 7.8, -0.5);
+        const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.95), gold);
+        crown.position.set(0, 12.1, -0.5);
+        group.add(body, pediment, dome, crown);
+        break;
+      }
+
+      case "concorde": {
+        const mat = new THREE.MeshStandardMaterial({ color: 0xe6b898, roughness: 0.55, metalness: 0.1 });
+        const tipMat = gold.clone();
+        glowMaterials.push(tipMat);
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.8, 2.8), limestone);
+        plinth.position.y = 1.4;
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.95, 12.5, 4), mat);
+        shaft.rotation.y = Math.PI / 4;
+        shaft.position.y = 9.0;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.72, 2.2, 4), tipMat);
+        cap.rotation.y = Math.PI / 4;
+        cap.position.y = 16.3;
+        group.add(plinth, shaft, cap);
+        break;
+      }
+
+      case "bastille": {
+        const mat = verdigris.clone();
+        const genieMat = gold.clone();
+        glowMaterials.push(genieMat);
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.3, 3.2, 16), limestone);
+        ped.position.y = 1.6;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.92, 15.0, 14), mat);
+        col.position.y = 10.6;
+        const genie = new THREE.Mesh(new THREE.OctahedronGeometry(1.15), genieMat);
+        genie.position.y = 19.0;
+        group.add(ped, col, genie);
+        break;
+      }
+    }
+
+    const ringGeo = new THREE.RingGeometry(4.5, 6.2, 40);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffc857,
       transparent: true,
       opacity: 0,
-      depthWrite: false,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.set(spec.x - cx, 0.35, spec.y - cy);
-    halo.visible = false;
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(spec.x - cx, baseY + 0.35, spec.y - cy);
+    ring.visible = false;
 
-    return { spec, group: root, beacon, glowMaterials, halo };
-  });
+    out.set(spec.id, { spec, group, baseY, ring, beacon, sparkles, glowMaterials });
+  }
+
+  return out;
 }
