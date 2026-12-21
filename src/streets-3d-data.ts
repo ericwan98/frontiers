@@ -14,6 +14,7 @@ export type MonumentId =
   | "pantheon"
   | "invalides"
   | "opera"
+  | "grand_palais"
   | "concorde"
   | "bastille";
 
@@ -42,6 +43,7 @@ export const PARIS_MONUMENTS: readonly MonumentSpec[] = [
   { id: "pantheon", en: "Panthéon", fr: "Panthéon", x: 497.5, y: 349.7, unlock: 18 },
   { id: "invalides", en: "Les Invalides", fr: "Dôme des Invalides", x: 362.3, y: 295.7, unlock: 22 },
   { id: "opera", en: "Palais Garnier", fr: "Opéra Garnier", x: 438.5, y: 193.3, unlock: 18 },
+  { id: "grand_palais", en: "Grand Palais", fr: "Grand Palais", x: 362.7, y: 228.6, unlock: 20 },
   { id: "concorde", en: "Luxor Obelisk", fr: "Obélisque de la Concorde", x: 397.0, y: 232.1, unlock: 18 },
   { id: "bastille", en: "July Column", fr: "Colonne de Juillet", x: 588.4, y: 307.9, unlock: 18 },
 ];

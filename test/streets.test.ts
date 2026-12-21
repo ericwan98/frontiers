@@ -7,6 +7,7 @@ import { chartScale } from "../src/streets-chart.ts";
 import {
   buildCityMesh,
   decodeParis3D,
+  PARIS_MONUMENTS,
   sampleElevationM,
   triangulateRing,
 } from "../src/streets-3d-data.ts";
@@ -264,6 +265,8 @@ describe("3D real Paris buildings (IGN BD TOPO + Ville de Paris espaces verts)",
     expect(city.buildingsByFind[1]).toBeGreaterThan(city.buildingsByFind[0]);
     expect(city.monumentUnlocks.get("louvre")).toBe(0);
     expect(city.monumentUnlocks.get("bastille")).toBe(1);
+    expect(PARIS_MONUMENTS.some((m) => m.id === "grand_palais")).toBe(true);
+    expect(PARIS_MONUMENTS).toHaveLength(11);
 
     // Every triangle's geometric winding cross-product must align with its vertex normal (no inside-out walls or culled roofs!).
     let aligned = 0;

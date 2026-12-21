@@ -1082,7 +1082,7 @@ button {
   font-size: 0.75rem;
 }
 
-/* Fullscreen 3D Paris reconstruction timelapse overlay (Golden Hour / Night / Day). */
+/* Fullscreen 3D Paris reconstruction timelapse overlay (Golden Hour / Day / Twilight / Night). */
 .replay3d {
   position: fixed;
   inset: 0;
@@ -1091,6 +1091,11 @@ button {
   color: #f6f2eb;
   user-select: none;
   font-family: inherit;
+}
+
+.replay3d.twilight {
+  background: #12183a;
+  color: #f3f2fa;
 }
 
 .replay3d.night {
@@ -1116,6 +1121,10 @@ button {
   touch-action: none;
 }
 
+.replay3d.drone .replay3d-canvas canvas {
+  cursor: crosshair;
+}
+
 .replay3d-canvas canvas:active {
   cursor: grabbing;
 }
@@ -1125,6 +1134,9 @@ button {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   padding: 0.75rem 1.35rem;
   border-radius: 999px;
   font-size: 0.92rem;
@@ -1136,16 +1148,79 @@ button {
   box-shadow: 0 12px 36px rgb(0 0 0 / 0.42);
 }
 
+.replay3d-spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  border: 2px solid rgb(255 215 140 / 0.3);
+  border-top-color: #ffd38a;
+  animation: replay3d-spin 0.8s linear infinite;
+}
+
+@keyframes replay3d-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .replay3d-top {
   position: absolute;
-  top: 1rem;
-  left: 1rem;
-  right: 1rem;
+  top: 0.85rem;
+  left: 0.9rem;
+  right: 0.9rem;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
   pointer-events: none;
+}
+
+.replay3d-landmarks {
+  position: absolute;
+  top: 5.35rem;
+  left: 0.9rem;
+  right: 0.9rem;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+
+.replay3d-landmarks::-webkit-scrollbar {
+  display: none;
+}
+
+.replay3d-chip {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  padding: 0.28rem 0.65rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid rgb(255 232 195 / 0.2);
+  background: rgb(18 22 36 / 0.64);
+  backdrop-filter: blur(10px);
+  color: #f4eee4;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.replay3d-chip:hover {
+  border-color: #ffb85c;
+  background: rgb(32 38 58 / 0.85);
+}
+
+.replay3d.day .replay3d-chip {
+  background: rgb(255 253 248 / 0.82);
+  border-color: rgb(31 35 40 / 0.14);
+  color: var(--ink);
+}
+
+.replay3d.day .replay3d-chip:hover {
+  border-color: var(--accent);
+  background: rgb(255 255 255 / 0.96);
 }
 
 .replay3d-title,
@@ -1312,7 +1387,7 @@ button {
 
 .replay3d-toast {
   position: absolute;
-  top: 5.2rem;
+  top: 7.4rem;
   left: 50%;
   transform: translate(-50%, -0.5rem);
   opacity: 0;
